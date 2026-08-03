@@ -31,7 +31,8 @@ public:
         const  layer_share_cb & share,
                           size_t kv_stream_stage_bytes = 0,
                           void * kv_stream_phase_arena = nullptr,
-                          size_t kv_stream_maximum_pool_bytes = 0);
+                          size_t kv_stream_maximum_pool_bytes = 0,
+                         bool   hp_enabled = false);
 
     llama_kv_cache_iswa(
             const llama_model & model,
@@ -52,7 +53,8 @@ public:
         const  layer_share_cb & share,
                           size_t kv_stream_stage_bytes = 0,
                           void * kv_stream_phase_arena = nullptr,
-                          size_t kv_stream_maximum_pool_bytes = 0);
+                          size_t kv_stream_maximum_pool_bytes = 0,
+                         bool   hp_enabled = false);
 
     ~llama_kv_cache_iswa() = default;
 

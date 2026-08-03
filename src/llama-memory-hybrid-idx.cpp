@@ -41,7 +41,7 @@ llama_memory_hybrid_idx::llama_memory_hybrid_idx(
     const layer_filter_cb & filter_idx) :
     llama_memory_hybrid(
         model,
-        type_k, type_v, v_trans, kv_size, n_pad, n_swa, swa_type,
+        type_k, type_v, v_trans, kv_size, n_pad, n_swa, swa_type, /* hp_enabled */ !v_trans,
         type_r, type_s, rs_size,
         n_seq_max, n_rs_seq, gdn_replay_req, offload, unified,
         filter_attn, filter_recr),

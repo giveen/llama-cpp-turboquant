@@ -18,6 +18,7 @@ llama_memory_hybrid_iswa::llama_memory_hybrid_iswa(
                  uint32_t   kv_size,
                  uint32_t   n_ubatch,
                  uint32_t   n_pad,
+                     bool   hp_enabled,
                             /* recurrent */
                 ggml_type   type_r,
                 ggml_type   type_s,
@@ -55,7 +56,8 @@ llama_memory_hybrid_iswa::llama_memory_hybrid_iswa(
         nullptr,
         kv_stream_stage_bytes,
         kv_stream_phase_arena,
-        kv_stream_maximum_pool_bytes
+        kv_stream_maximum_pool_bytes,
+        hp_enabled
     )),
     mem_recr(new llama_memory_recurrent(
         model,
