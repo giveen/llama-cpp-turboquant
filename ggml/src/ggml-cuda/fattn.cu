@@ -1,9 +1,12 @@
+#include "fattn-oscar2.cuh"
+
 #include "common.cuh"
 #include "fattn-common.cuh"
 #include "fattn-mma-f16.cuh"
 #include "fattn-mma-turbo.cuh"
 #include "fattn-tile.cuh"
 #include "fattn-vec.cuh"
+
 #include "fattn.cuh"
 #include "convert.cuh"
 #include "kv-stream-span-tuner.h"
@@ -3109,6 +3112,64 @@ static void ggml_cuda_flash_attn_ext_vec(ggml_backend_cuda_context & ctx, ggml_t
     FATTN_VEC_CASE(256, GGML_TYPE_F16,      GGML_TYPE_TURBO5_0)
 #endif // GGML_CUDA_FA_ALL_QUANTS
 
+    // OSCAR2 KV cache types — NOT supported in VEC path. The VEC kernel lacks
+    // inverse Hadamard transform, so set_rows-stored Hadamard-domain values would
+    // be incorrectly interpreted as natural-domain values. The dedicated FA kernel
+    // (BEST_FATTN_KERNEL_OSCAR2) is the only correct path.
+    // FATTN_VEC_CASES_ALL_D(GGML_TYPE_OSCAR2, GGML_TYPE_OSCAR2)  // DISABLED
+    // FATTN_VEC_CASES_ALL_D(GGML_TYPE_OSCAR2, GGML_TYPE_F16)     // DISABLED
+    // FATTN_VEC_CASES_ALL_D(GGML_TYPE_F16,  GGML_TYPE_OSCAR2)    // DISABLED
+    // FATTN_VEC_CASES_ALL_D(GGML_TYPE_OSCAR2, GGML_TYPE_Q8_0)    // DISABLED
+    // FATTN_VEC_CASES_ALL_D(GGML_TYPE_Q8_0,  GGML_TYPE_OSCAR2)   // DISABLED
+    // D=512 (Gemma4) OSCAR2 VEC combinatorics — DISABLED
+    // FATTN_VEC_CASE(512, GGML_TYPE_OSCAR2, GGML_TYPE_OSCAR2)    // DISABLED
+    // FATTN_VEC_CASE(512, GGML_TYPE_F16,    GGML_TYPE_OSCAR2)    // DISABLED
+    // FATTN_VEC_CASE(512, GGML_TYPE_OSCAR2, GGML_TYPE_F16)       // DISABLED
+    // FATTN_VEC_CASE(512, GGML_TYPE_Q8_0,   GGML_TYPE_OSCAR2)    // DISABLED
+    // FATTN_VEC_CASE(512, GGML_TYPE_OSCAR2, GGML_TYPE_Q8_0)      // DISABLED
+
+    GGML_ABORT("fatal error");
+}
+
+static void ggml_cuda_flash_attn_ext_oscar2(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+    ggml_tensor * Q = dst->src[0];
+    ggml_tensor * K = dst->src[1];
+    ggml_tensor * V = dst->src[2];
+
+    const int32_t D = Q->ne[0];
+
+    const ggml_type type_K = K->type;
+    const ggml_type type_V = V->type;
+
+#define DISPATCH_OSCAR2(DIM)                                                        \
+    switch (type_K) {                                                               \
+        case GGML_TYPE_OSCAR2:                                                      \
+            switch (type_V) {                                                       \
+                case GGML_TYPE_OSCAR2: ggml_cuda_flash_attn_ext_oscar2_case<DIM, GGML_TYPE_OSCAR2, GGML_TYPE_OSCAR2>(ctx, dst); return; \
+                case GGML_TYPE_F16:  ggml_cuda_flash_attn_ext_oscar2_case<DIM, GGML_TYPE_OSCAR2, GGML_TYPE_F16> (ctx, dst); return; \
+                case GGML_TYPE_Q8_0: ggml_cuda_flash_attn_ext_oscar2_case<DIM, GGML_TYPE_OSCAR2, GGML_TYPE_Q8_0>(ctx, dst); return; \
+                default: break;                                                     \
+            }                                                                       \
+            break;                                                                  \
+        case GGML_TYPE_F16:                                                         \
+            if (type_V == GGML_TYPE_OSCAR2) {                                       \
+                ggml_cuda_flash_attn_ext_oscar2_case<DIM, GGML_TYPE_F16,  GGML_TYPE_OSCAR2>(ctx, dst); return; \
+            }                                                                       \
+            break;                                                                  \
+        case GGML_TYPE_Q8_0:                                                        \
+            if (type_V == GGML_TYPE_OSCAR2) {                                       \
+                ggml_cuda_flash_attn_ext_oscar2_case<DIM, GGML_TYPE_Q8_0, GGML_TYPE_OSCAR2>(ctx, dst); return; \
+            }                                                                       \
+            break;                                                                  \
+        default: break;                                                             \
+    }
+
+    if (D == 128) { DISPATCH_OSCAR2(128); }
+    if (D == 256) { DISPATCH_OSCAR2(256); }
+    if (D == 512) { DISPATCH_OSCAR2(512); }
+
+#undef DISPATCH_OSCAR2
+
     GGML_ABORT("fatal error");
 }
 
@@ -3116,6 +3177,9 @@ static void ggml_cuda_flash_attn_ext_vec(ggml_backend_cuda_context & ctx, ggml_t
 enum best_fattn_kernel {
     BEST_FATTN_KERNEL_NONE    =   0,
     BEST_FATTN_KERNEL_TILE    = 200,
+    // OSCAR2 = 40: lower than VEC to prevent accidental override, but
+    // selected directly by type-gate (not by max-score competition).
+    BEST_FATTN_KERNEL_OSCAR2   =  40,
     BEST_FATTN_KERNEL_VEC     = 100,
     BEST_FATTN_KERNEL_MMA_F16 = 400,
 };
@@ -3134,6 +3198,9 @@ static bool ggml_cuda_fattn_kv_type_supported(ggml_type type) {
         case GGML_TYPE_Q4_0:
         case GGML_TYPE_Q8_0:
         case GGML_TYPE_BF16:
+        case GGML_TYPE_Q2_0:
+            return true;
+        case GGML_TYPE_OSCAR2:
             return true;
         case GGML_TYPE_TURBO2_0:
         case GGML_TYPE_TURBO3_0:
@@ -3194,6 +3261,7 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
     memcpy(&max_bias, (const float *) KQV->op_params + 1, sizeof(float));
 
     // The effective batch size for the kernel can be increased by gqa_ratio.
+    const int cc = ggml_cuda_info().devices[device].cc;
     // The kernel versions without this optimization are also used for ALiBi, if there is no mask, or if the KV cache is not padded,
     bool gqa_opt_applies = gqa_ratio >= 2 && mask && max_bias == 0.0f && K->ne[1] % FATTN_KQ_STRIDE == 0;
     for (const ggml_tensor * t : {Q, K, V, mask}) {
@@ -3208,8 +3276,18 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
         }
     }
 
-    const int cc = ggml_cuda_info().devices[device].cc;
-
+    // OSCAR2 KV: dedicated kernel handles head dims divisible by QK_OSCAR2 (128).
+    // D=64 is not supported because QK_OSCAR2=128 and the kernel template enforces
+    // D >= QK_OSCAR2 && D % QK_OSCAR2 == 0 via static_assert; fall through to NONE.
+    // TILE/VEC/MMA paths lack inverse Hadamard and would produce garbage for
+    // Hadamard-domain OSCAR2 values.
+    if (K->type == GGML_TYPE_OSCAR2 || V->type == GGML_TYPE_OSCAR2) {
+        const int D = K->ne[0];
+        if (D == 128 || D == 256 || D == 512) {
+            return BEST_FATTN_KERNEL_OSCAR2;
+        }
+        return BEST_FATTN_KERNEL_NONE;
+    }
     switch (K->ne[0]) {
         case  40:
         case  64:
@@ -3563,6 +3641,9 @@ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst
     switch (ggml_cuda_get_best_fattn_kernel(ggml_cuda_get_device(), dst)) {
         case BEST_FATTN_KERNEL_NONE:
             GGML_ABORT("fatal error");
+        case BEST_FATTN_KERNEL_OSCAR2:
+            ggml_cuda_flash_attn_ext_oscar2(ctx, dst);
+            break;
         case BEST_FATTN_KERNEL_TILE:
             ggml_cuda_flash_attn_ext_tile(ctx, dst);
             break;

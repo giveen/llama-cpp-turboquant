@@ -19,6 +19,23 @@
 #include <cstdlib>
 #include <cstring>
 #include <numeric>
+
+// Helper: apply a rotation matrix to the last dimension via mul_mat (with Hadamard hint)
+static ggml_tensor * ggml_mul_mat_aux(
+        ggml_context * ctx,
+        ggml_tensor * cur,
+        ggml_tensor * rot) {
+    const auto n = rot->ne[0];
+
+    ggml_tensor * res;
+
+    res = ggml_reshape_2d(ctx, cur, n, ggml_nelements(cur)/n);
+    res = ggml_mul_mat   (ctx, rot, res);
+    ggml_mul_mat_set_hint(res, GGML_HINT_SRC0_IS_HADAMARD);
+    res = ggml_reshape_4d(ctx, res, cur->ne[0], cur->ne[1], cur->ne[2], cur->ne[3]);
+
+    return res;
+}
 #include <sstream>
 #include <string>
 #include <unordered_set>
@@ -2949,7 +2966,7 @@ ggml_tensor * llm_graph_context::build_attn(
     }
 
     if (inp->self_v_rot) {
-        cur = llama_mul_mat_hadamard(ctx0, cur, inp->self_v_rot);
+        cur = ggml_mul_mat_aux(ctx0, cur, ggml_cont(ctx0, ggml_transpose(ctx0, inp->self_v_rot)));
     }
 
     if (wo) {
@@ -3279,7 +3296,7 @@ ggml_tensor * llm_graph_context::build_attn(
     }
 
     if (v_rot) {
-        cur = llama_mul_mat_hadamard(ctx0, cur, v_rot);
+        cur = ggml_mul_mat_aux(ctx0, cur, ggml_cont(ctx0, ggml_transpose(ctx0, v_rot)));
     }
 
     if (wo) {

@@ -441,7 +441,8 @@ extern "C" {
         GGML_TYPE_TURBO5_0 = 51, // TurboQuant 5-bit KV cache: WHT + 5-bit PolarQuant (runtime-only KV type)
         GGML_TYPE_TURBO6_0 = 52, // TurboQuant 6-bit KV cache: WHT + 6-bit PolarQuant (runtime-only KV type)
         GGML_TYPE_TQ3_4S  = 53, // TQ3_1S indices, 6-bit half-block scales under one fp16 scale, block_size=128
-        GGML_TYPE_COUNT   = 54,
+        GGML_TYPE_OSCAR2   = 54, // OSCAR INT2: per-head_dim min-max asymmetric quant, no Hadamard
+        GGML_TYPE_COUNT    = 55,
     };
 
     // precision
@@ -2457,7 +2458,6 @@ extern "C" {
     GGML_API void ggml_flash_attn_ext_add_sinks(
             struct ggml_tensor * a,
             struct ggml_tensor * sinks);
-
     // TODO: needs to be adapted to ggml_flash_attn_ext
     GGML_API struct ggml_tensor * ggml_flash_attn_back(
            struct ggml_context * ctx,
