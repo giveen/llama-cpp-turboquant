@@ -4,6 +4,8 @@ Reviewed 2026-12-17 at `1ea82a4ef` on `oscar`. The [port log](OSCAR-PORT-STATUS.
 
 **Recommendation. Keep the experiment, start with an ordinary GGUF, and establish attention correctness before optimizing CUDA.** The most useful comparison is OSCAR2 versus Turbo2 with the same F16 window. That isolates the value of the codec from the benefit of protecting recent tokens.
 
+The [Qwen3.8-27B baseline](docs/oscar-qwen38/README.md) records 136 generations on an ordinary GGUF. OSCAR2 missed one shipment at microbatch 2048 in three attempts and retrieved it correctly at 512 in three attempts. See the [prompts and responses](docs/oscar-qwen38/responses.md) for the exact comparison.
+
 ## Can we use the original GGUF?
 
 Yes for the data-free transform on supported CUDA paths. The model weights can stay unchanged. The [CUDA store](ggml/src/ggml-cuda/set-rows.cu#L1304) already centers and transforms each 128-value block. The [attention kernel](ggml/src/ggml-cuda/fattn-oscar2.cuh#L150) transforms Q, accounts for the K means and inverts the transform on the accumulated V output. The [F16 store](ggml/src/ggml-cuda/set-rows.cu#L1434) uses the matching basis. None of these operations needs a matrix from disk.
